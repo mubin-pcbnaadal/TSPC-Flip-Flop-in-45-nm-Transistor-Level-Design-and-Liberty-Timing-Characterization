@@ -1,0 +1,105 @@
+`define VAMS_ELEC_DIS_ONLY
+// Test board for the TSPC D flip-flop (Verilog-AMS)
+// Measurements :
+//   cell_rise  : CK rising 50% -> Q rising 50%
+//   setup_meas : D rising 50%  -> CK rising 50%  (measured setup time)
+//
+// NOTE : `define VAMS_ELEC_DIS_ONLY + `include "disciplines.vams" are done
+// ONLY here (first analog file compiled), so that the port Q of the flip-flop
+// does not collide with the charge access function Q().
+
+`timescale 1ns/100fs
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module board(
+                        din_logic          , // D logic input from testbench
+                        clk_logic          , // CK logic input from testbench
+                        load_capacitor_val , // load capacitor value
+                        din_tt_val         , // D transition time
+                        clk_tt_val         , // CK transition time
+                        din_delay_val      , // extra delay on D
+                        clk_delay_val      , // extra delay on CK
+                        cell_rise          , // measured CK->Q rise propagation time
+                        setup_meas         , // measured D->CK delay (setup time)
+                        dout_electrical      // Q output of the dut
+                        ) ;
+
+// IO defs
+input   din_logic          ;
+input   clk_logic          ;
+input   load_capacitor_val ;
+input   din_tt_val         ;
+input   clk_tt_val         ;
+input   din_delay_val      ;
+input   clk_delay_val      ;
+output  cell_rise          ;
+output  setup_meas         ;
+output  dout_electrical    ;
+
+// Nature of the signal
+wire  din_logic          ;
+wire  clk_logic          ;
+wreal load_capacitor_val ;
+wreal din_tt_val         ;
+wreal clk_tt_val         ;
+wreal din_delay_val      ;
+wreal clk_delay_val      ;
+wreal cell_rise          ;
+wreal setup_meas         ;
+electrical dout_electrical ;
+
+// Static parameters
+parameter real  power_voltage = 1.1 ;
+parameter real  slew_lower_threshold_pct 	= 0.3 ;
+parameter real  slew_upper_threshold_pct 	= 0.7 ;
+localparam real  input_threshold_pct      	= 0.5 ;
+localparam real  output_threshold_pct      	= 0.5 ;
+
+// Internal Signals
+electrical din_electrical     ; // D input of the flip-flop
+electrical clk_electrical     ; // CK input of the flip-flop
+
+// Power supplies
+electrical vss          ;
+ground vss              ;
+electrical vdd          ;
+electrical tmp ;
+
+branch (vdd,vss) power_dut                ;
+branch (dout_electrical,vss) load_capacitor   ;
+branch (tmp,vss) tmp_val;
+
+analog
+begin
+ V(power_dut) <+ power_voltage ;
+ I(load_capacitor) <+ ddt(V(load_capacitor))*transition(load_capacitor_val,0,1p,1p);
+end
+
+// D input generator
+cmos_transition cmos_tr(.din(din_logic),.dout(din_electrical),.tt_val(din_tt_val),.delay_val(din_delay_val)) ;
+// CK input generator
+cmos_transition cmos_clk_tr(.din(clk_logic),.dout(clk_electrical),.tt_val(clk_tt_val),.delay_val(clk_delay_val)) ;
+
+// Device under test : TSPC flip-flop
+TSPCFF dut (.VDD(vdd),.VSS(vss),.D(din_electrical),.CK(clk_electrical),.Q(dout_electrical)) ;
+
+// ---------------- Measurements ----------------
+real din_cross_time    ; // D rising through 50%
+real clk_cross_time    ; // CK rising through 50%
+real output_cross_time ; // Q rising through 50%
+
+always @(cross(V(din_electrical)-power_voltage*input_threshold_pct, +1,1e-15,1e-4 ))
+   din_cross_time = $abstime ;
+
+always @(cross(V(clk_electrical)-power_voltage*input_threshold_pct, +1,1e-15,1e-4 ))
+   clk_cross_time = $abstime ;
+
+always @(cross(V(dout_electrical)-power_voltage*output_threshold_pct, +1,1e-15,1e-4 ))
+   output_cross_time = $abstime ;
+
+assign cell_rise  = output_cross_time - clk_cross_time ;
+assign setup_meas = clk_cross_time - din_cross_time ;
+
+endmodule

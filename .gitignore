@@ -1,8 +1,11 @@
-# simulator outputs
+# Cadence / Xcelium run products
 xcelium.d/
 psf/
 *.log
 *.history
-*.key
 *.cdslck
+*.ams
+.cadence/
+# Python
 __pycache__/
+*.pyc
